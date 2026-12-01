@@ -10,18 +10,22 @@
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{display:flex;flex-direction:column;height:100dvh;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-top:env(safe-area-inset-top,0px)}
-header{padding:8px 10px;background:var(--card);border-bottom:1px solid var(--bd)}
-h1{font-size:17px;margin:0 0 6px}
-.filters{display:flex;gap:6px}
+header{padding:6px 10px;background:var(--card);border-bottom:1px solid var(--bd)}
+h1{font-size:16px;margin:0;white-space:nowrap}
+.filters{display:flex;gap:6px;flex:1;min-width:0}
 select,input,button{font:inherit;color:var(--tx)}
 select,input{width:100%;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg)}
 button{border:1px solid var(--bd);background:var(--card);border-radius:8px;padding:8px 12px;cursor:pointer}
 button.pri{background:var(--ac);border-color:var(--ac);color:#fff}
 button:disabled{opacity:.45}
-#map{flex:1;min-height:38%}
-#sheet{background:var(--card);border-top:1px solid var(--bd);max-height:44%;overflow:auto;padding:8px 10px calc(10px + env(safe-area-inset-bottom,0px))}
+#map{flex:1;min-height:55%}
+#sheet{background:var(--card);border-top:1px solid var(--bd);max-height:34%;overflow:auto;padding:8px 10px calc(10px + env(safe-area-inset-bottom,0px))}
 .bar{display:flex;gap:6px;margin-bottom:6px}
-.bar button{flex:1}
+#sheet.big{max-height:62%}
+#msg:empty{display:none}
+header{display:flex;align-items:center;gap:8px}
+header select{padding:6px;font-size:13px}
+.bar button{flex:1;padding:8px 4px;font-size:14px}
 #msg{color:var(--mut);font-size:13px;margin:2px 0 6px}
 .item{border:1px solid var(--bd);border-radius:10px;padding:8px 10px;margin:6px 0;cursor:pointer}
 .item.sel{border-color:var(--ac);background:var(--ac2);box-shadow:0 0 0 2px var(--ac)}
@@ -41,7 +45,7 @@ button:disabled{opacity:.45}
 </head>
 <body>
 <header>
-  <h1>🚻 Туалети Києва <span id="cnt" style="font-weight:400;color:var(--mut)"></span></h1>
+  <h1>🚻 <span id="cnt" style="font-weight:400;color:var(--mut)"></span></h1>
   <div class="filters">
     <select id="fcat"><option value="">Усі категорії</option></select>
     <select id="ftype"><option value="">Усі типи</option><option value="free">Безкоштовні</option><option value="paid">Платні</option></select>
@@ -49,7 +53,7 @@ button:disabled{opacity:.45}
 </header>
 <div id="map"></div>
 <div id="sheet">
-  <div class="bar"><button id="loc" class="pri">📍 Де я</button><button id="all">🗺 Весь Київ</button><button id="add">+ Додати</button></div>
+  <div class="bar"><button id="loc" class="pri">📍 Де я</button><button id="all">🗺 Усе</button><button id="lst">☰ Список</button><button id="add">+ Додати</button></div>
   <div id="msg"></div>
   <div class="panel hide" id="form">
     <b>Новий туалет</b>
@@ -75,7 +79,7 @@ var $=function(i){return document.getElementById(i)};
 var CATS=[['rest','🍽','Ресторан / кафе','#e8590c'],['fuel','⛽','Заправка','#1c7ed6'],['mall','🛍','ТЦ / магазин','#7048e8'],['park','🌳','Парк / вулиця','#2f9e44'],['transport','🚉','Вокзал / транспорт','#0b7285'],['public','🏛','Музей / установа','#a61e4d'],['street','🚻','Окремий туалет','#495057'],['other','📍','Інше','#868e96']];
 function cat(id){for(var i=0;i<CATS.length;i++){if(CATS[i][0]===id)return{e:CATS[i][1],n:CATS[i][2],c:CATS[i][3]}}return{e:'📍',n:'Інше',c:'#868e96'}}
 var all=[];
-var me=null,selId=null,adding=false,pend=null,pendMark=null,meLayer=null,markers={};
+var showList=false,me=null,selId=null,adding=false,pend=null,pendMark=null,meLayer=null,markers={};
 
 var map=L.map('map',{zoomControl:false}).setView([50.45,30.52],11);
 L.control.zoom({position:'topright'}).addTo(map);
@@ -116,7 +120,8 @@ function renderList(){
   if(me){v.forEach(function(i){i._d=dist(me,i)});v.sort(function(a,b){return a._d-b._d})}
   else v.sort(function(a,b){return(a.name||'').localeCompare(b.name||'','uk')});
   v.sort(function(a,b){return(b.id===selId)-(a.id===selId)});
-  if(!v.length){var n=document.createElement('div');n.style.color='var(--mut)';n.textContent='Нічого не знайдено. Змініть фільтри.';box.appendChild(n);return}
+  if(!showList)v=v.filter(function(i){return i.id===selId});
+  if(!v.length){if(!showList)return;var n=document.createElement('div');n.style.color='var(--mut)';n.textContent='Нічого не знайдено. Змініть фільтри.';box.appendChild(n);return}
   v.forEach(function(it){
     var el=document.createElement('div');el.className='item'+(it.id===selId?' sel':'');
     var t=document.createElement('div');t.className='t';
@@ -170,8 +175,8 @@ function setPt(lat,lon,fly){
   $('pt').textContent='Точка обрана: '+lat.toFixed(5)+', '+lon.toFixed(5);$('save').disabled=false;
 }
 function clearPt(){pend=null;if(pendMark){map.removeLayer(pendMark);pendMark=null}$('save').disabled=true}
-function openForm(){adding=true;$('form').classList.remove('hide');$('sheet').scrollTop=0;deselect()}
-function closeForm(){adding=false;$('form').classList.add('hide');['coords','name','note'].forEach(function(i){$(i).value=''});clearPt();$('pt').textContent='Вставте посилання, координати або торкніться карти.'}
+function openForm(){adding=true;$('sheet').classList.add('big');$('form').classList.remove('hide');$('sheet').scrollTop=0;deselect()}
+function closeForm(){adding=false;$('sheet').classList.toggle('big',showList);$('form').classList.add('hide');['coords','name','note'].forEach(function(i){$(i).value=''});clearPt();$('pt').textContent='Вставте посилання, координати або торкніться карти.'}
 $('add').onclick=openForm;$('cancel').onclick=closeForm;
 $('coords').oninput=function(){
   var v=this.value.trim();if(!v){clearPt();return}
@@ -219,7 +224,9 @@ document.addEventListener('visibilitychange',function(){
 // UI wiring
 CATS.forEach(function(c){var t=c[1]+' '+c[2],o=document.createElement('option');o.value=c[0];o.textContent=t;$('fcat').appendChild(o);var o2=document.createElement('option');o2.value=c[0];o2.textContent=t;$('cat').appendChild(o2)});
 $('fcat').onchange=refresh;$('ftype').onchange=refresh;
-$('loc').onclick=function(){locate()};$('all').onclick=fitAll;
+$('loc').onclick=function(){locate()};
+$('lst').onclick=function(){showList=!showList;this.textContent=showList?'✕ Сховати':'☰ Список';$('sheet').classList.toggle('big',showList||adding);if(showList)$('sheet').scrollTop=0;renderList()};
+if(window.ResizeObserver)new ResizeObserver(function(){map.invalidateSize()}).observe($('map'));$('all').onclick=fitAll;
 map.on('click',function(e){if(adding){setPt(e.latlng.lat,e.latlng.lng,false);$('coords').value=e.latlng.lat.toFixed(5)+', '+e.latlng.lng.toFixed(5)}else deselect()});
 
 init();
