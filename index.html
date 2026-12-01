@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Громадські туалети Києва</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#eef2f4;--card:#fff;--tx:#12262b;--mut:#5f7278;--bd:#d5dde0;--ac:#0b6e75;--ac2:#e1f1f2}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;height:100dvh;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-top:env(safe-area-inset-top,0px)}
+header{padding:8px 10px;background:var(--card);border-bottom:1px solid var(--bd)}
+h1{font-size:17px;margin:0 0 6px}
+.filters{display:flex;gap:6px}
+select,input,button{font:inherit;color:var(--tx)}
+select,input{width:100%;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg)}
+button{border:1px solid var(--bd);background:var(--card);border-radius:8px;padding:8px 12px;cursor:pointer}
+button.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+button:disabled{opacity:.45}
+#map{flex:1;min-height:38%}
+#sheet{background:var(--card);border-top:1px solid var(--bd);max-height:44%;overflow:auto;padding:8px 10px calc(10px + env(safe-area-inset-bottom,0px))}
+.bar{display:flex;gap:6px;margin-bottom:6px}
+.bar button{flex:1}
+#msg{color:var(--mut);font-size:13px;margin:2px 0 6px}
+.item{border:1px solid var(--bd);border-radius:10px;padding:8px 10px;margin:6px 0;cursor:pointer}
+.item.sel{border-color:var(--ac);background:var(--ac2);box-shadow:0 0 0 2px var(--ac)}
+.item .t{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+.item .d{color:var(--mut);font-size:13px}
+.item .a{display:flex;gap:6px;margin-top:6px}
+.item .a a,.item .a button{font-size:13px;padding:6px 10px;border:1px solid var(--bd);border-radius:8px;color:var(--tx);text-decoration:none;background:var(--card)}
+.panel{border:1px solid var(--bd);border-radius:10px;padding:10px;margin-bottom:8px;background:var(--bg)}
+.panel>*{margin:4px 0}
+.hide{display:none}
+.pin{width:100%;height:100%;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);display:grid;place-items:center;font-size:14px}
+.pin.sel{border-color:#12262b;font-size:19px;box-shadow:0 2px 8px rgba(0,0,0,.6)}
+.has-sel .pin:not(.sel){opacity:.5}
+.leaflet-tooltip{font-weight:600}
+@media (prefers-color-scheme:dark){:root{--bg:#10191c;--card:#172327;--tx:#e8f0f2;--mut:#93a8ae;--bd:#2a3b40;--ac:#3cb4bd;--ac2:#14343a}button.pri{color:#06282b}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🚻 Туалети Києва <span id="cnt" style="font-weight:400;color:var(--mut)"></span></h1>
+  <div class="filters">
+    <select id="fcat"><option value="">Усі категорії</option></select>
+    <select id="ftype"><option value="">Усі типи</option><option value="free">Безкоштовні</option><option value="paid">Платні</option></select>
+  </div>
+</header>
+<div id="map"></div>
+<div id="sheet">
+  <div class="bar"><button id="loc" class="pri">📍 Де я</button><button id="all">🗺 Весь Київ</button><button id="add">+ Додати</button></div>
+  <div id="msg"></div>
+  <div class="panel hide" id="form">
+    <b>Новий туалет</b>
+    <input id="coords" placeholder="Посилання Google Карт або координати: 50.45, 30.52" autocomplete="off">
+    <input id="name" placeholder="Назва (наприклад, АЗС WOG, вул. Хрещатик)" maxlength="80">
+    <select id="cat"></select>
+    <select id="type"><option value="free">Безкоштовний</option><option value="paid">Платний</option></select>
+    <input id="note" placeholder="Нотатка (години роботи, як знайти)" maxlength="160">
+    <div id="pt" style="color:var(--mut);font-size:13px">Вставте посилання, координати або торкніться карти.</div>
+    <div class="bar"><button id="here">📍 Моє місце</button><button id="save" class="pri" disabled>Зберегти</button><button id="cancel">Скасувати</button></div>
+    <div style="color:var(--mut);font-size:12px">Додані тут точки зберігаються лише в цьому браузері.</div>
+    <button id="export" style="width:100%">Скопіювати додані точки (JSON)</button>
+  </div>
+  <div id="list"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function(){
+var DATA=[{"name":"AMIC ENERGY","cat":"fuel","type":"free","note":"","lat":50.3939061,"lon":30.6015939},{"name":"Domino’s pizza","cat":"rest","type":"free","note":"","lat":50.418161,"lon":30.6546611},{"name":"Domino’s pizza","cat":"rest","type":"free","note":"","lat":50.4687555,"lon":30.632845},{"name":"Green Garden","cat":"rest","type":"free","note":"","lat":50.484828,"lon":30.5988805},{"name":"Hesburger","cat":"rest","type":"free","note":"","lat":50.385074,"lon":30.7925273},{"name":"KFC","cat":"rest","type":"free","note":"","lat":50.4008206,"lon":30.6535047},{"name":"KFC","cat":"rest","type":"free","note":"","lat":50.3978788,"lon":30.6357304},{"name":"KFC","cat":"rest","type":"free","note":"","lat":50.3962121,"lon":30.6145822},{"name":"KFC","cat":"rest","type":"free","note":"","lat":50.4070624,"lon":30.6108287},{"name":"KFC","cat":"rest","type":"free","note":"","lat":50.4547271,"lon":30.6110594},{"name":"KLO","cat":"fuel","type":"free","note":"","lat":50.3980724,"lon":30.6287067},{"name":"KLO","cat":"fuel","type":"free","note":"","lat":50.4104918,"lon":30.6006769},{"name":"KLO","cat":"fuel","type":"free","note":"","lat":50.3938317,"lon":30.5994709},{"name":"KLO","cat":"fuel","type":"free","note":"","lat":50.4643114,"lon":30.5994998},{"name":"METRO","cat":"mall","type":"free","note":"","lat":50.3903464,"lon":30.64107},{"name":"Mamamia!","cat":"rest","type":"free","note":"","lat":50.47554,"lon":30.6277384},{"name":"NOVUS","cat":"mall","type":"free","note":"","lat":50.396372,"lon":30.6329942},{"name":"OKKO","cat":"mall","type":"free","note":"","lat":50.4036511,"lon":30.68405},{"name":"OKKO","cat":"fuel","type":"free","note":"","lat":50.3872214,"lon":30.7873382},{"name":"OKKO","cat":"fuel","type":"free","note":"","lat":50.428355,"lon":30.6382352},{"name":"River Mall","cat":"mall","type":"free","note":"","lat":50.4049065,"lon":30.6114262},{"name":"SOCAR","cat":"fuel","type":"free","note":"","lat":50.454523,"lon":30.6056061},{"name":"SOCAR","cat":"fuel","type":"free","note":"","lat":50.3806357,"lon":30.8312644},{"name":"Skymall","cat":"mall","type":"free","note":"","lat":50.4935874,"lon":30.5604237},{"name":"THE CAKE","cat":"rest","type":"free","note":"","lat":50.4010935,"lon":30.6385745},{"name":"UKRNAFTA","cat":"fuel","type":"free","note":"","lat":50.3951343,"lon":30.6095302},{"name":"UPG","cat":"fuel","type":"free","note":"","lat":50.4221613,"lon":30.6140658},{"name":"UPG","cat":"fuel","type":"free","note":"","lat":50.3936941,"lon":30.6094229},{"name":"UPG","cat":"fuel","type":"free","note":"","lat":50.4251276,"lon":30.6409043},{"name":"UPG","cat":"fuel","type":"free","note":"","lat":50.3923644,"lon":30.7606174},{"name":"UPG","cat":"fuel","type":"free","note":"","lat":50.3971551,"lon":30.7436199},{"name":"UPG","cat":"fuel","type":"free","note":"","lat":50.3856813,"lon":30.7906993},{"name":"WOG","cat":"fuel","type":"free","note":"","lat":50.4028559,"lon":30.6708247},{"name":"WOG","cat":"fuel","type":"free","note":"","lat":50.4498287,"lon":30.5884662},{"name":"WOG","cat":"fuel","type":"free","note":"","lat":50.461523,"lon":30.634463},{"name":"WOG","cat":"fuel","type":"free","note":"","lat":50.468355,"lon":30.6538758},{"name":"WOG","cat":"fuel","type":"free","note":"","lat":50.4142259,"lon":30.610069},{"name":"WOG","cat":"mall","type":"free","note":"","lat":50.4959483,"lon":30.5730106},{"name":"WOG","cat":"mall","type":"free","note":"","lat":50.4948791,"lon":30.5859885},{"name":"mcdonald’s","cat":"rest","type":"free","note":"","lat":50.4021229,"lon":30.653902},{"name":"mcdonald’s","cat":"rest","type":"free","note":"","lat":50.4038103,"lon":30.6794168},{"name":"mcdonald’s","cat":"rest","type":"free","note":"","lat":50.3964299,"lon":30.6312588},{"name":"mcdonald’s","cat":"rest","type":"free","note":"","lat":50.4148321,"lon":30.6256583},{"name":"mcdonald’s","cat":"mall","type":"free","note":"","lat":50.4513401,"lon":30.5991779},{"name":"mcdonald’s","cat":"rest","type":"free","note":"","lat":50.4553184,"lon":30.6347406},{"name":"mcdonald’s","cat":"mall","type":"free","note":"","lat":50.4356642,"lon":30.606322},{"name":"mcdonald’s","cat":"rest","type":"free","note":"","lat":50.4150933,"lon":30.6502793},{"name":"mcdonald’s","cat":"rest","type":"free","note":"","lat":50.4565208,"lon":30.6125105},{"name":"mcdonald’s","cat":"rest","type":"free","note":"","lat":50.514901,"lon":30.7829833},{"name":"Євразія","cat":"rest","type":"free","note":"","lat":50.4052721,"lon":30.6378855},{"name":"Ашан","cat":"mall","type":"free","note":"","lat":50.41586478115041,"lon":30.633388837345972},{"name":"БРСМ Нафта","cat":"fuel","type":"free","note":"","lat":50.4572129,"lon":30.6333429},{"name":"БРСМ Нафта","cat":"fuel","type":"free","note":"","lat":50.4509772,"lon":30.6341968},{"name":"БРСМ Нафта","cat":"fuel","type":"free","note":"","lat":50.495983,"lon":30.5754926},{"name":"Велмарт","cat":"mall","type":"free","note":"","lat":50.4213532,"lon":30.5937632},{"name":"Даринок","cat":"mall","type":"free","note":"","lat":50.46132,"lon":30.6425827},{"name":"ЕПІЦЕНТР","cat":"mall","type":"free","note":"","lat":50.3901189,"lon":30.6345716},{"name":"ЕПІЦЕНТР","cat":"mall","type":"free","note":"","lat":50.4198713,"lon":30.5946369},{"name":"ЕПІЦЕНТР","cat":"mall","type":"free","note":"","lat":50.4863955,"lon":30.6090796},{"name":"ЛЕРУА МЕРЛЕН","cat":"mall","type":"free","note":"","lat":50.4688307,"lon":30.6564585},{"name":"ОККО","cat":"fuel","type":"free","note":"","lat":50.4096164,"lon":30.600749},{"name":"ОККО","cat":"fuel","type":"free","note":"","lat":50.4384526,"lon":30.6141567},{"name":"ОККО","cat":"fuel","type":"free","note":"","lat":50.4800295,"lon":30.701132},{"name":"Пивна дума","cat":"rest","type":"free","note":"","lat":50.4011178,"lon":30.6392632},{"name":"Сільпо","cat":"mall","type":"free","note":"","lat":50.388017,"lon":30.7783052},{"name":"ТРЦ «KOMOD»","cat":"mall","type":"free","note":"","lat":50.4532533,"lon":30.5980607},{"name":"ТРЦ Проспект","cat":"mall","type":"free","note":"","lat":50.4546398,"lon":30.6357756},{"name":"ТРЦ РайON","cat":"mall","type":"free","note":"","lat":50.5166217,"lon":30.601792},{"name":"ТРЦ Термінал","cat":"mall","type":"free","note":"","lat":50.5263407,"lon":30.7953386},{"name":"ТЦ New Way","cat":"mall","type":"free","note":"","lat":50.4145257,"lon":30.6510941},{"name":"ФЕНИКС","cat":"rest","type":"free","note":"","lat":50.4270233,"lon":30.678521},{"name":"ЯR","cat":"rest","type":"free","note":"","lat":50.4010556,"lon":30.6944382},{"name":"трц PIRAMIDA","cat":"mall","type":"free","note":"","lat":50.3977454,"lon":30.638193},{"name":"трц аладін","cat":"mall","type":"free","note":"","lat":50.3957889,"lon":30.632211},{"name":"тц «clever»","cat":"mall","type":"paid","note":"","lat":50.4002459,"lon":30.6515601},{"name":"тц «Дарниця»","cat":"mall","type":"paid","note":"","lat":50.4423726,"lon":30.6242572},{"name":"тц аркадія","cat":"mall","type":"free","note":"","lat":50.3991743,"lon":30.6166592}];
+var $=function(i){return document.getElementById(i)};
+var CATS=[['rest','🍽','Ресторан / кафе','#e8590c'],['fuel','⛽','Заправка','#1c7ed6'],['mall','🛍','ТЦ / магазин','#7048e8'],['park','🌳','Парк / вулиця','#2f9e44'],['transport','🚉','Вокзал / транспорт','#0b7285'],['public','🏛','Музей / установа','#a61e4d'],['street','🚻','Окремий туалет','#495057'],['other','📍','Інше','#868e96']];
+function cat(id){for(var i=0;i<CATS.length;i++){if(CATS[i][0]===id)return{e:CATS[i][1],n:CATS[i][2],c:CATS[i][3]}}return{e:'📍',n:'Інше',c:'#868e96'}}
+var LS='wc-kyiv-extra';
+var extra=[];try{extra=JSON.parse(localStorage.getItem(LS)||'[]')||[]}catch(e){extra=[]}
+extra.forEach(function(x,i){x.id=x.id||'x'+i;x.custom=true});
+var all=DATA.map(function(d,i){var o={};for(var k in d)o[k]=d[k];o.id='s'+i;return o}).concat(extra);
+var me=null,selId=null,adding=false,pend=null,pendMark=null,meLayer=null,markers={};
+
+var map=L.map('map',{zoomControl:false}).setView([50.45,30.52],11);
+L.control.zoom({position:'topright'}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© учасники <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+var group=L.layerGroup().addTo(map);
+
+function icon(it,sel){var c=cat(it.cat),s=sel?38:28;return L.divIcon({className:'',html:'<div class="pin'+(sel?' sel':'')+'" style="background:'+c.c+'">'+c.e+'</div>',iconSize:[s,s],iconAnchor:[s/2,s/2]})}
+function addMarker(it){var m=L.marker([it.lat,it.lon],{icon:icon(it,false)});m.on('click',function(e){L.DomEvent.stopPropagation(e);select(it.id,false);$('sheet').scrollTop=0});markers[it.id]=m}
+all.forEach(addMarker);
+
+function find(id){return all.filter(function(i){return i.id===id})[0]}
+function vis(){var c=$('fcat').value,t=$('ftype').value;return all.filter(function(i){return(!c||(i.cat||'other')===c)&&(!t||i.type===t)})}
+function dist(a,b){var R=6371000,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lon-a.lon)*r;var h=Math.sin(dl/2)*Math.sin(dl/2)+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)*Math.sin(dn/2);return 2*R*Math.asin(Math.sqrt(h))}
+function fmt(m){return m<1000?Math.round(m/10)*10+' м':(m/1000).toFixed(m<10000?1:0)+' км'}
+function say(t){$('msg').textContent=t||''}
+
+function reset(id){var it=find(id),m=markers[id];if(!it||!m)return;m.setIcon(icon(it,false));m.setZIndexOffset(0);m.unbindTooltip()}
+function select(id,center){
+  if(selId)reset(selId);
+  selId=id;var it=find(id),m=markers[id];if(!it)return;
+  m.setIcon(icon(it,true));m.setZIndexOffset(1000);
+  m.unbindTooltip().bindTooltip(it.name||'Без назви',{permanent:true,direction:'top',offset:[0,-20]}).openTooltip();
+  $('map').classList.add('has-sel');
+  if(center)map.flyTo([it.lat,it.lon],Math.max(map.getZoom(),16),{duration:.6});
+  renderList();
+}
+function deselect(){if(!selId)return;reset(selId);selId=null;$('map').classList.remove('has-sel');renderList()}
+
+function refresh(){
+  group.clearLayers();var v=vis();
+  v.forEach(function(it){group.addLayer(markers[it.id])});
+  if(selId&&!v.some(function(i){return i.id===selId}))deselect();
+  $('cnt').textContent='('+v.length+')';
+  renderList();
+}
+
+function renderList(){
+  var box=$('list');box.textContent='';var v=vis().slice();
+  if(me){v.forEach(function(i){i._d=dist(me,i)});v.sort(function(a,b){return a._d-b._d})}
+  else v.sort(function(a,b){return(a.name||'').localeCompare(b.name||'','uk')});
+  v.sort(function(a,b){return(b.id===selId)-(a.id===selId)});
+  if(!v.length){var n=document.createElement('div');n.style.color='var(--mut)';n.textContent='Нічого не знайдено. Змініть фільтри.';box.appendChild(n);return}
+  v.forEach(function(it){
+    var el=document.createElement('div');el.className='item'+(it.id===selId?' sel':'');
+    var t=document.createElement('div');t.className='t';
+    var a=document.createElement('span');a.textContent=it.name||'Без назви';
+    var b=document.createElement('span');b.textContent=me?fmt(it._d):'';
+    t.appendChild(a);t.appendChild(b);
+    var d=document.createElement('div');d.className='d';var c=cat(it.cat);
+    d.textContent=c.e+' '+c.n+' · '+(it.type==='paid'?'Платний':'Безкоштовний')+(it.note?' · '+it.note:'');
+    el.appendChild(t);el.appendChild(d);
+    if(it.id===selId){
+      var ac=document.createElement('div');ac.className='a';
+      var l=document.createElement('a');l.href='https://www.google.com/maps/dir/?api=1&destination='+it.lat+','+it.lon+'&travelmode=walking';l.target='_blank';l.rel='noopener';l.textContent='Маршрут';ac.appendChild(l);
+      if(it.custom){var x=document.createElement('button');x.textContent='Видалити';x.onclick=function(e){e.stopPropagation();removeItem(it)};ac.appendChild(x)}
+      el.appendChild(ac)}
+    el.onclick=function(){select(it.id,true)};
+    box.appendChild(el)});
+}
+
+function saveExtra(){try{localStorage.setItem(LS,JSON.stringify(extra))}catch(e){}}
+function removeItem(it){
+  if(!confirm('Видалити «'+(it.name||'без назви')+'»?'))return;
+  deselect();all=all.filter(function(i){return i.id!==it.id});extra=extra.filter(function(i){return i.id!==it.id});
+  if(markers[it.id]){group.removeLayer(markers[it.id]);delete markers[it.id]}saveExtra();refresh();
+}
+
+// geolocation
+function locate(cb){
+  if(!navigator.geolocation){say('Геолокація недоступна в цьому браузері.');return}
+  say('Визначаю місцезнаходження…');
+  navigator.geolocation.getCurrentPosition(function(p){
+    me={lat:p.coords.latitude,lon:p.coords.longitude};say('');
+    if(meLayer)map.removeLayer(meLayer);
+    meLayer=L.circleMarker([me.lat,me.lon],{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(map);
+    if(cb)cb();else showNear();
+    renderList();
+  },function(e){say(e.code===1?'Доступ до геолокації заборонено. Дозвольте його в налаштуваннях браузера.':'Не вдалося визначити місцезнаходження.')},{enableHighAccuracy:true,timeout:15000,maximumAge:30000});
+}
+function showNear(){
+  var v=vis().slice();v.forEach(function(i){i._d=dist(me,i)});v.sort(function(a,b){return a._d-b._d});
+  var pts=[[me.lat,me.lon]].concat(v.slice(0,3).map(function(i){return[i.lat,i.lon]}));
+  map.fitBounds(L.latLngBounds(pts),{padding:[40,40],maxZoom:17});
+}
+function fitAll(){var v=vis();if(!v.length)return;map.fitBounds(L.latLngBounds(v.map(function(i){return[i.lat,i.lon]})),{padding:[30,30]})}
+
+// add form
+function parseLink(s){
+  if(!/[a-z]{3,}/i.test(s))return null;
+  var m=s.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)||s.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/)||s.match(/[?&](?:q|ll|query|destination|center)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i);
+  if(!m)return null;
+  var nm=s.match(/\/place\/([^\/@?]+)/),name='';
+  if(nm){try{name=decodeURIComponent(nm[1].replace(/\+/g,' '))}catch(e){name=''}if(/^-?\d+\.\d+,/.test(name))name=''}
+  return{lat:parseFloat(m[1]),lon:parseFloat(m[2]),name:name};
+}
+function setPt(lat,lon,fly){
+  pend={lat:lat,lon:lon};
+  if(pendMark)map.removeLayer(pendMark);
+  pendMark=L.circleMarker([lat,lon],{radius:10,color:'#0b6e75',weight:3,fillColor:'#0b6e75',fillOpacity:.25}).addTo(map);
+  if(fly)map.setView([lat,lon],Math.max(map.getZoom(),16));
+  $('pt').textContent='Точка обрана: '+lat.toFixed(5)+', '+lon.toFixed(5);$('save').disabled=false;
+}
+function clearPt(){pend=null;if(pendMark){map.removeLayer(pendMark);pendMark=null}$('save').disabled=true}
+function openForm(){adding=true;$('form').classList.remove('hide');$('sheet').scrollTop=0;deselect()}
+function closeForm(){adding=false;$('form').classList.add('hide');['coords','name','note'].forEach(function(i){$(i).value=''});clearPt();$('pt').textContent='Вставте посилання, координати або торкніться карти.'}
+$('add').onclick=openForm;$('cancel').onclick=closeForm;
+$('coords').oninput=function(){
+  var v=this.value.trim();if(!v){clearPt();return}
+  var g=parseLink(v),m=g?[g.lat,g.lon]:(/^[-+\d.,;°\s]+$/.test(v)?v.replace(/[,;]/g,' ').match(/-?\d+(?:\.\d+)?/g):null);
+  if(g&&g.name&&!$('name').value.trim())$('name').value=g.name;
+  if(m&&m.length>=2){var la=parseFloat(m[0]),lo=parseFloat(m[1]);
+    if(Math.abs(la)<=90&&Math.abs(lo)<=180&&(Math.abs(la)>1||Math.abs(lo)>1)){setPt(la,lo,true);return}}
+  clearPt();$('pt').textContent='Не знайшов координати. Вставте повне посилання Google Карт (короткі goo.gl не підходять) або координати у форматі 50.45, 30.52.';
+};
+$('here').onclick=function(){locate(function(){setPt(me.lat,me.lon,true);$('coords').value=me.lat.toFixed(5)+', '+me.lon.toFixed(5)})};
+$('save').onclick=function(){
+  if(!pend)return;
+  var it={id:'x'+Date.now(),name:$('name').value.trim()||'Туалет',cat:$('cat').value,type:$('type').value,note:$('note').value.trim(),lat:pend.lat,lon:pend.lon,custom:true};
+  all.push(it);extra.push(it);saveExtra();addMarker(it);closeForm();refresh();select(it.id,true);
+};
+$('export').onclick=function(){
+  var s=JSON.stringify(extra.map(function(i){return{name:i.name,cat:i.cat,type:i.type,note:i.note,lat:i.lat,lon:i.lon}}),null,1);
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(function(){say('Скопійовано: '+extra.length+' точок.')},function(){prompt('Скопіюйте:',s)})}else prompt('Скопіюйте:',s);
+};
+
+// UI wiring
+CATS.forEach(function(c){var t=c[1]+' '+c[2],o=document.createElement('option');o.value=c[0];o.textContent=t;$('fcat').appendChild(o);var o2=document.createElement('option');o2.value=c[0];o2.textContent=t;$('cat').appendChild(o2)});
+$('fcat').onchange=refresh;$('ftype').onchange=refresh;
+$('loc').onclick=function(){locate()};$('all').onclick=fitAll;
+map.on('click',function(e){if(adding){setPt(e.latlng.lat,e.latlng.lng,false);$('coords').value=e.latlng.lat.toFixed(5)+', '+e.latlng.lng.toFixed(5)}else deselect()});
+
+refresh();fitAll();
+})();
+</script>
+</body>
+</html>
